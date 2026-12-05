@@ -138,6 +138,9 @@ class RegisterSerializer(serializers.ModelSerializer):
 
         user = User.objects.create_user(
             password=password,
+            is_customer=True,
+            is_staff=False,
+            is_superuser=False,
             **validated_data,
         )
 
@@ -297,6 +300,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "phone",
+            "is_customer",
             "is_staff",
             "is_active",
             "roles",
@@ -308,7 +312,6 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "id",
             "date_joined",
             "created_at",
-            "is_staff",
         ]
 
     def get_roles(self, obj):
@@ -321,4 +324,4 @@ class AdminUserSerializer(serializers.ModelSerializer):
                 "name": group.name,
             }
             for group in obj.groups.all()
-        ]
+        ]

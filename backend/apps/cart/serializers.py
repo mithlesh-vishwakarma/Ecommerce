@@ -16,6 +16,8 @@ class CartItemSerializer(serializers.ModelSerializer):
     Serializer for individual items inside a shopping cart.
     Maps a product variant and its selected quantity.
     """
+    quantity = serializers.IntegerField(min_value=1, default=1)
+
     class Meta:
         model = CartItem
         fields = [
@@ -112,4 +114,4 @@ class WishlistSerializer(serializers.ModelSerializer):
             "user",
             "created_at",
             "updated_at",
-        ]
+        ]

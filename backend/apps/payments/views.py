@@ -1,11 +1,12 @@
 from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 
 from django.conf import settings
+from apps.accounts.permissions import IsOwner, CanInitiateRefund
 from apps.orders.models import Order
 from .models import Payment, PaymentTransaction, Refund
 from .serializers import PaymentSerializer, PaymentTransactionSerializer, RefundSerializer
@@ -42,7 +43,7 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -63,7 +64,7 @@ class PaymentTransactionViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -84,7 +85,7 @@ class RefundViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -219,7 +220,7 @@ class InitiateRefundView(APIView):
     """
     API view for admins/staff to process payment refunds.
     """
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, CanInitiateRefund]
 
     def post(self, request):
         payment_id = request.data.get("payment_id")
@@ -272,4 +273,4 @@ class RazorpayWebhookView(APIView):
         )
 
         return Response(result, status=status.HTTP_200_OK)
-
+

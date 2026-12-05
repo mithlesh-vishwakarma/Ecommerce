@@ -1,10 +1,11 @@
 from rest_framework import viewsets
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
 
 from .models import *
 from .serializers import *
 
-from apps.accounts.permissions import HasModelPermission
+from apps.accounts.permissions import IsOwner
 
 
 # ==========================================
@@ -29,7 +30,7 @@ class CartViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
     def get_permissions(self):
-        return [HasModelPermission()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -54,7 +55,7 @@ class CartItemViewSet(viewsets.ModelViewSet):
         )
 
     def get_permissions(self):
-        return [HasModelPermission()]
+        return [IsAuthenticated(), IsOwner()]
 
     def perform_create(self, serializer):
         """
@@ -96,7 +97,7 @@ class WishlistViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
     def get_permissions(self):
-        return [HasModelPermission()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -121,7 +122,7 @@ class WishlistItemViewSet(viewsets.ModelViewSet):
         )
 
     def get_permissions(self):
-        return [HasModelPermission()]
+        return [IsAuthenticated(), IsOwner()]
 
     def perform_create(self, serializer):
         """
@@ -138,4 +139,4 @@ class WishlistItemViewSet(viewsets.ModelViewSet):
                 "This product variant is not available."
             )
 
-        serializer.save(wishlist=wishlist)
+        serializer.save(wishlist=wishlist)

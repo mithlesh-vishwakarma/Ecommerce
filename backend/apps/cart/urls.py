@@ -17,15 +17,15 @@ router.register(
     basename="cart-item",
 )
 router.register(
-    "wishlist",
-    WishlistViewSet,
-    basename="wishlist",
-)
-
-router.register(
     "wishlist/items",
     WishlistItemViewSet,
     basename="wishlist-item",
+)
+
+router.register(
+    "wishlist",
+    WishlistViewSet,
+    basename="wishlist",
 )
 
 

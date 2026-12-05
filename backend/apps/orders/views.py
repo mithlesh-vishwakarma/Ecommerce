@@ -9,7 +9,7 @@ from .services import create_order_from_cart
 from .models import Order
 from .serializers import OrderSerializer, CheckoutSerializer
 
-from apps.accounts.permissions import HasModelPermission
+from apps.accounts.permissions import IsOrderOwnerOrViewer
 
 
 # ==========================================
@@ -28,8 +28,8 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
         """
         user = self.request.user
 
-        # Staff/admin can see all orders if authenticated
-        if user.is_staff:
+        # Superusers and users with orders.view_order permission can see all orders
+        if user.is_superuser or user.has_perm("orders.view_order"):
             return Order.objects.select_related(
                 "user"
             ).prefetch_related(
@@ -39,7 +39,7 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
                 "status_history__changed_by",
             ).all()
 
-        # Customers can only see their own orders
+        # Customers (and staff without orders.view_order) can only see their own orders
         return Order.objects.filter(
             user=user
         ).select_related(
@@ -52,7 +52,7 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOrderOwnerOrViewer()]
 
 
 # ==========================================
@@ -173,4 +173,4 @@ class CheckoutView(APIView):
                 ).data,
             },
             status=status.HTTP_201_CREATED,
-        )
+        )

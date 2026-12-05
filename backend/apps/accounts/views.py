@@ -15,7 +15,7 @@ from rest_framework.generics import (
     RetrieveUpdateAPIView,
 )
 from django.contrib.auth.models import Group
-from .permissions import IsSuperAdmin
+from .permissions import IsSuperAdmin, IsOwner
 
 User = get_user_model()
 
@@ -262,7 +262,7 @@ class AddressDetailView(
     API view to retrieve, update, or delete a specific address belonging to the logged-in user.
     """
     serializer_class = AddressSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsOwner]
 
     def get_queryset(self):
         """
@@ -323,4 +323,4 @@ class AdminUserDetailView(
 
     permission_classes = [
         IsSuperAdmin
-    ]
+    ]
