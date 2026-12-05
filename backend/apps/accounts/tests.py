@@ -1,11 +1,24 @@
 from decimal import Decimal
+from io import BytesIO
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.test import override_settings
 from django.urls import reverse
+from PIL import Image
 from rest_framework import status
+from rest_framework.permissions import IsAdminUser
 from rest_framework.test import APITestCase
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from apps.accounts.models import Address
 from apps.cart.models import Cart, CartItem, Wishlist, WishlistItem
@@ -463,3 +476,186 @@ class Phase1AccountsAndPermissionsTests(APITestCase):
             self.client.get("/api/inventory/transactions/").status_code,
             status.HTTP_200_OK,
         )
+
+
+PHASE7_TEMP_MEDIA = tempfile.mkdtemp()
+
+
+@override_settings(MEDIA_ROOT=PHASE7_TEMP_MEDIA)
+class Phase7SecurityHardeningTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("create_roles")
+        cls.customer = User.objects.create_user(
+            username="sec_cust",
+            email="sec_cust@example.com",
+            password="StrongPassword123!",
+            is_customer=True,
+        )
+        cls.product_mgr = User.objects.create_user(
+            username="sec_prodmgr",
+            email="sec_prodmgr@example.com",
+            password="StrongPassword123!",
+            is_customer=False,
+            is_staff=True,
+        )
+        cls.product_mgr.groups.add(Group.objects.get(name="Product Manager"))
+
+        cls.category = Category.objects.create(name="Security Cat")
+        cls.product = Product.objects.create(
+            name="Sec Product",
+            sku="SEC-001",
+            category=cls.category,
+            mrp=Decimal("100.00"),
+            selling_price=Decimal("90.00"),
+        )
+        cls.variant = ProductVariant.objects.create(
+            product=cls.product, sku="SEC-001-V"
+        )
+        cls.inventory = Inventory.objects.create(
+            variant=cls.variant, quantity=25, reserved_quantity=0
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(PHASE7_TEMP_MEDIA, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        cache.clear()
+
+    def test_weak_passwords_rejected_on_register_and_change_password(self):
+        res = self.client.post(
+            reverse("register"),
+            {
+                "username": "weakuser",
+                "email": "weak@example.com",
+                "password": "password123",
+                "password2": "password123",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.client.force_authenticate(user=self.customer)
+        res = self.client.post(
+            reverse("change-password"),
+            {
+                "old_password": "StrongPassword123!",
+                "new_password": "12345678",
+                "new_password2": "12345678",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_invalid_login_attempts_are_throttled(self):
+        # Default auth throttle is 10/min; 11th request must return 429
+        url = reverse("login")
+        for _ in range(10):
+            res = self.client.post(
+                url,
+                {"username": "sec_cust", "password": "WrongPassword!"},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        res_throttled = self.client.post(
+            url,
+            {"username": "sec_cust", "password": "WrongPassword!"},
+            format="json",
+        )
+        self.assertEqual(res_throttled.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_unauthorized_users_cannot_access_inventory_quantities(self):
+        self.assertEqual(
+            self.client.get("/api/inventory/inventory/").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        self.client.force_authenticate(user=self.customer)
+        self.assertEqual(
+            self.client.get("/api/inventory/inventory/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_profile_and_product_image_upload_validation(self):
+        svg = SimpleUploadedFile(
+            "bad.jpg",
+            b"<svg><script>alert(1)</script></svg>",
+            content_type="image/jpeg",
+        )
+        self.client.force_authenticate(user=self.customer)
+        res = self.client.patch(
+            reverse("profile"), {"profile_image": svg}, format="multipart"
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid PNG succeeds on profile
+        buf = BytesIO()
+        Image.new("RGB", (60, 60), color="green").save(buf, format="PNG")
+        buf.seek(0)
+        valid_png = SimpleUploadedFile(
+            "avatar.png", buf.read(), content_type="image/png"
+        )
+        res = self.client.patch(
+            reverse("profile"), {"profile_image": valid_png}, format="multipart"
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        # Product image rejects invalid SVG
+        self.client.force_authenticate(user=self.product_mgr)
+        svg2 = SimpleUploadedFile(
+            "bad2.jpg",
+            b"<svg><script>alert(1)</script></svg>",
+            content_type="image/jpeg",
+        )
+        res = self.client.post(
+            "/api/catalog/product-images/",
+            {"product": self.product.id, "image": svg2},
+            format="multipart",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_cors_allows_local_vite_and_blocks_unknown_origin(self):
+        res_ok = self.client.get(
+            "/api/catalog/products/", HTTP_ORIGIN="http://localhost:5173"
+        )
+        self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            res_ok.headers.get("Access-Control-Allow-Origin"),
+            "http://localhost:5173",
+        )
+
+        res_bad = self.client.get(
+            "/api/catalog/products/", HTTP_ORIGIN="https://evil.example.com"
+        )
+        self.assertIsNone(res_bad.headers.get("Access-Control-Allow-Origin"))
+
+    def test_production_settings_fail_safely_when_secrets_missing(self):
+        env = os.environ.copy()
+        env["DJANGO_DEBUG"] = "False"
+        env.pop("DJANGO_SECRET_KEY", None)
+        env.pop("DJANGO_ALLOWED_HOSTS", None)
+        proc = subprocess.run(
+            [sys.executable, "manage.py", "check"],
+            cwd=str(settings.BASE_DIR),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("ImproperlyConfigured", proc.stderr)
+
+    def test_production_swagger_rejects_anonymous_access(self):
+        schema_view = SpectacularAPIView.as_view(permission_classes=[IsAdminUser])
+        swagger_view = SpectacularSwaggerView.as_view(
+            url_name="schema", permission_classes=[IsAdminUser]
+        )
+        from rest_framework.test import APIRequestFactory
+
+        factory = APIRequestFactory()
+        req = factory.get("/api/schema/")
+        self.assertEqual(schema_view(req).status_code, status.HTTP_401_UNAUTHORIZED)
+        req2 = factory.get("/api/schema/swagger/")
+        self.assertEqual(swagger_view(req2).status_code, status.HTTP_401_UNAUTHORIZED)
+

@@ -38,7 +38,7 @@ class BrandViewSet(viewsets.ModelViewSet):
     ViewSet for managing product brands (e.g. Nike, Apple).
     Allows public access for viewing and permission-restricted access for modifications.
     """
-    queryset = Brand.objects.all()
+    queryset = Brand.objects.order_by("name", "id")
     serializer_class = BrandSerializer
 
     def get_permissions(self):
@@ -57,7 +57,7 @@ class AttributeViewSet(viewsets.ModelViewSet):
     """
     ViewSet for managing product attributes (e.g. Color, Size, Storage Capacity).
     """
-    queryset = Attribute.objects.all()
+    queryset = Attribute.objects.order_by("name", "id")
     serializer_class = AttributeSerializer
 
     def get_permissions(self):
@@ -77,7 +77,7 @@ class AttributeValueViewSet(viewsets.ModelViewSet):
     ViewSet for managing specific attribute values (e.g. Red, Blue, XL).
     Optimizes queries by selecting related attribute.
     """
-    queryset = AttributeValue.objects.select_related("attribute").all()
+    queryset = AttributeValue.objects.select_related("attribute").order_by("attribute_id", "value", "id")
     serializer_class = AttributeValueSerializer
 
     def get_permissions(self):
@@ -179,7 +179,7 @@ class ProductImageViewSet(viewsets.ModelViewSet):
     """
     ViewSet for managing product gallery images.
     """
-    queryset = ProductImage.objects.select_related("product").all()
+    queryset = ProductImage.objects.select_related("product").order_by("sort_order", "id")
     serializer_class = ProductImageSerializer
 
     def get_permissions(self):
@@ -187,6 +187,11 @@ class ProductImageViewSet(viewsets.ModelViewSet):
             return [AllowAny()]
 
         return [HasModelPermission()]
+
+    def perform_destroy(self, instance):
+        if instance.image:
+            instance.image.delete(save=False)
+        instance.delete()
 
 
 # ==========================================
@@ -200,7 +205,7 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         "attributes"
     ).select_related(
         "product"
-    ).all()
+    ).order_by("id")
 
     serializer_class = ProductVariantSerializer
 

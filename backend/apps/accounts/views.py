@@ -1,9 +1,10 @@
-from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.tokens import RefreshToken
 from .models import *
@@ -29,6 +30,8 @@ class RegisterView(APIView):
     Allows anyone to submit registration data, creates a new user, and returns access/refresh JWT tokens.
     """
     permission_classes = [AllowAny]
+    throttle_scope = "auth"
+    serializer_class = RegisterSerializer
 
     def post(self, request):
         """
@@ -67,6 +70,7 @@ class LoginView(TokenObtainPairView):
     Uses custom LoginSerializer to attach user profile information to the response.
     """
     serializer_class = LoginSerializer
+    throttle_scope = "auth"
 
 
 # ==========================================
@@ -78,6 +82,8 @@ class LogoutView(APIView):
     Blacklists the provided refresh token so it can no longer be used.
     """
     permission_classes = [IsAuthenticated]
+    throttle_scope = "auth"
+    serializer_class = UserSerializer
 
     def post(self, request):
         """
@@ -106,7 +112,7 @@ class LogoutView(APIView):
                 status=status.HTTP_200_OK,
             )
 
-        except Exception:
+        except (TokenError, ValueError):
             return Response(
                 {
                     "detail": "Invalid refresh token."
@@ -123,6 +129,7 @@ class MeView(APIView):
     API view to get the current authenticated user's profile details.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = UserSerializer
 
     def get(self, request):
         """
@@ -145,6 +152,7 @@ class ProfileView(APIView):
     API view to view and partially update profile details for the logged-in user.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = ProfileUpdateSerializer
 
     def get(self, request):
         """
@@ -183,6 +191,8 @@ class ChangePasswordView(APIView):
     API view for changing the current user's password securely.
     """
     permission_classes = [IsAuthenticated]
+    throttle_scope = "auth"
+    serializer_class = ChangePasswordSerializer
 
     def post(self, request):
         """
@@ -241,15 +251,19 @@ class AddressListCreateView(ListCreateAPIView):
         """
         return Address.objects.filter(
             user=self.request.user
-        )
+        ).order_by("-is_default", "-created_at", "id")
 
     def perform_create(self, serializer):
         """
-        Automatically sets the user field to the currently logged-in user during creation.
+        Automatically sets the user field to the currently logged-in user during creation
+        and enforces single default address exclusivity.
         """
-        serializer.save(
-            user=self.request.user
-        )
+        with transaction.atomic():
+            if serializer.validated_data.get("is_default"):
+                Address.objects.select_for_update().filter(
+                    user=self.request.user, is_default=True
+                ).update(is_default=False)
+            serializer.save(user=self.request.user)
 
 
 # ==========================================
@@ -270,7 +284,15 @@ class AddressDetailView(
         """
         return Address.objects.filter(
             user=self.request.user
-        )
+        ).order_by("id")
+
+    def perform_update(self, serializer):
+        with transaction.atomic():
+            if serializer.validated_data.get("is_default"):
+                Address.objects.select_for_update().filter(
+                    user=self.request.user, is_default=True
+                ).exclude(pk=serializer.instance.pk).update(is_default=False)
+            serializer.save()
 
 
 # ==========================================

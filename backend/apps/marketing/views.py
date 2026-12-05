@@ -82,6 +82,8 @@ class ValidateCouponView(APIView):
     using server-side product/variant prices.
     """
     permission_classes = [IsAuthenticated]
+    throttle_scope = "coupon_validate"
+    serializer_class = ValidateCouponSerializer
 
     @extend_schema(
         request=ValidateCouponSerializer,

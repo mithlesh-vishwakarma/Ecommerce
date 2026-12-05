@@ -1,7 +1,8 @@
-from django.contrib import admin
-from django.urls import path,include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.contrib import admin
+from django.urls import include, path
+from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
@@ -11,6 +12,8 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
     SpectacularRedocView,
 )
+
+SCHEMA_PERMISSION_CLASSES = [AllowAny] if settings.DEBUG else [IsAdminUser]
 urlpatterns = [
     # Django Admin
     path("admin/", admin.site.urls),
@@ -61,14 +64,27 @@ urlpatterns = [
         "api/reviews/",
         include("apps.reviews.urls"),
     ),
-    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
-
+    path(
+        "api/schema/",
+        SpectacularAPIView.as_view(permission_classes=SCHEMA_PERMISSION_CLASSES),
+        name="schema",
+    ),
     path(
         "api/schema/swagger/",
-        SpectacularSwaggerView.as_view(url_name="schema"),
+        SpectacularSwaggerView.as_view(
+            url_name="schema",
+            permission_classes=SCHEMA_PERMISSION_CLASSES,
+        ),
         name="swagger",
     ),
-    path("api/schema/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+    path(
+        "api/schema/redoc/",
+        SpectacularRedocView.as_view(
+            url_name="schema",
+            permission_classes=SCHEMA_PERMISSION_CLASSES,
+        ),
+        name="redoc",
+    ),
 ]
 
 # Serve media files during development

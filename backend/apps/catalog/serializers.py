@@ -1,5 +1,7 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from config.media_utils import validate_and_sanitize_image
 from .models import (
     Category,
     Brand,
@@ -101,6 +103,8 @@ class ProductImageSerializer(serializers.ModelSerializer):
     Serializer for gallery images attached to a product.
     Includes primary image status and sorting order.
     """
+    image = serializers.FileField()
+
     class Meta:
         model = ProductImage
         fields = [
@@ -117,6 +121,13 @@ class ProductImageSerializer(serializers.ModelSerializer):
             "id",
             "created_at",
         ]
+
+    def validate_image(self, value):
+        return validate_and_sanitize_image(
+            value,
+            field_name="image",
+            prefix="product",
+        )
 
 
 # ==========================================
@@ -247,15 +258,18 @@ class ProductSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    @extend_schema_field(serializers.FloatField())
     def get_average_rating(self, obj):
         avg = getattr(obj, "average_rating", None)
         if avg is not None:
             return round(float(avg), 2)
         return 0.0
 
+    @extend_schema_field(serializers.IntegerField())
     def get_review_count(self, obj):
         return getattr(obj, "review_count", 0) or 0
 
+    @extend_schema_field(serializers.DecimalField(max_digits=10, decimal_places=2))
     def get_effective_price(self, obj):
         val = getattr(obj, "effective_price", None)
         if val is not None:

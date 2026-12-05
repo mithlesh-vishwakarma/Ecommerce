@@ -130,6 +130,7 @@ class CheckoutView(APIView):
     Validates shipping/billing addresses and invokes service layer to create an Order and reserve inventory.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = CheckoutSerializer
 
     def post(self, request):
         """

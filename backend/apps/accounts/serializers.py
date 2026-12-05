@@ -1,8 +1,12 @@
-from rest_framework import serializers
-from .models import User, Address
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
+from django.contrib.auth.password_validation import validate_password
+from drf_spectacular.utils import extend_schema_field
+from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+
+from config.media_utils import validate_and_sanitize_image
+from .models import Address, User
 
 User = get_user_model()
 
@@ -15,6 +19,8 @@ class UserSerializer(serializers.ModelSerializer):
     Serializer to convert User model instances into JSON format and vice versa.
     Exposes public and profile information of a user while marking system fields as read-only.
     """
+    roles = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = [
@@ -27,6 +33,8 @@ class UserSerializer(serializers.ModelSerializer):
             "profile_image",
             "is_customer",
             "is_staff",
+            "is_superuser",
+            "roles",
             "is_active",
             "date_joined",
             "created_at",
@@ -36,10 +44,16 @@ class UserSerializer(serializers.ModelSerializer):
             "id",
             "is_customer",
             "is_staff",
+            "is_superuser",
+            "roles",
             "is_active",
             "date_joined",
             "created_at",
         ]
+
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
+    def get_roles(self, obj):
+        return [group.name for group in obj.groups.all()]
 
 
 # ==========================================
@@ -118,6 +132,13 @@ class RegisterSerializer(serializers.ModelSerializer):
 
         return value
 
+    def validate_password(self, value):
+        """
+        Enforces Django's configured password validators on registration.
+        """
+        validate_password(value)
+        return value
+
     def validate(self, attrs):
         """
         Ensures password and confirmation password match.
@@ -154,6 +175,8 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
     """
     Serializer used by authenticated users to update their personal details (name, phone, profile image).
     """
+    profile_image = serializers.FileField(required=False, allow_null=True)
+
     class Meta:
         model = User
         fields = [
@@ -162,6 +185,22 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
             "phone",
             "profile_image",
         ]
+
+    def validate_profile_image(self, value):
+        if value is None:
+            return None
+        return validate_and_sanitize_image(
+            value,
+            field_name="profile_image",
+            prefix="profile",
+        )
+
+    def update(self, instance, validated_data):
+        if "profile_image" in validated_data and instance.profile_image:
+            old_image = instance.profile_image
+            if old_image != validated_data.get("profile_image"):
+                old_image.delete(save=False)
+        return super().update(instance, validated_data)
 
 
 # ==========================================
@@ -184,6 +223,13 @@ class ChangePasswordSerializer(serializers.Serializer):
     new_password2 = serializers.CharField(
         write_only=True,
     )
+
+    def validate_new_password(self, value):
+        """
+        Enforces Django's configured password validators on password change.
+        """
+        validate_password(value)
+        return value
 
     def validate(self, attrs):
         """
@@ -314,6 +360,9 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
+    @extend_schema_field(
+        serializers.ListField(child=serializers.DictField())
+    )
     def get_roles(self, obj):
         """
         Returns a simplified list of roles (groups) assigned to the user.
