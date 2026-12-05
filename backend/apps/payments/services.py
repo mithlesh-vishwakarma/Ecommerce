@@ -13,6 +13,7 @@ from apps.inventory.services import (
     release_stock_for_order,
     settle_stock_for_order,
 )
+from apps.marketing.services import release_coupon_usage_for_order
 from apps.orders.models import Order, OrderStatusHistory
 from .models import Payment, PaymentTransaction, Refund
 
@@ -269,6 +270,8 @@ def handle_payment_failure(
         transaction_type="cancellation",
         note=f"Payment failure/cancellation: {reason}",
     )
+
+    release_coupon_usage_for_order(order)
 
     OrderStatusHistory.objects.create(
         order=order,

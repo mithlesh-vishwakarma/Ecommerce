@@ -141,6 +141,7 @@ class CheckoutView(APIView):
         shipping_address_id = serializer.validated_data["shipping_address_id"]
         billing_address_id = serializer.validated_data.get("billing_address_id")
         notes = serializer.validated_data.get("notes", "")
+        coupon_code = serializer.validated_data.get("coupon_code", "")
 
         try:
             shipping_address = Address.objects.get(
@@ -197,6 +198,7 @@ class CheckoutView(APIView):
             shipping_address=shipping_address_data,
             billing_address=billing_address_data,
             notes=notes,
+            coupon_code=coupon_code,
         )
 
         return Response(

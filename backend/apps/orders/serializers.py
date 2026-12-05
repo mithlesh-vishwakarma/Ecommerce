@@ -106,6 +106,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "status",
             "payment_status",
             "stock_status",
+            "coupon_code",
             "subtotal",
             "discount_amount",
             "shipping_amount",
@@ -127,6 +128,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "status",
             "payment_status",
             "stock_status",
+            "coupon_code",
             "subtotal",
             "discount_amount",
             "shipping_amount",
@@ -157,6 +159,12 @@ class CheckoutSerializer(serializers.Serializer):
     notes = serializers.CharField(
         required=False,
         allow_blank=True,
+    )
+
+    coupon_code = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
     )
 
 

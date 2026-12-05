@@ -39,6 +39,20 @@ class Order(models.Model):
         related_name="orders",
     )
 
+    coupon = models.ForeignKey(
+        "marketing.Coupon",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="orders",
+    )
+
+    coupon_code = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+    )
+
     order_number = models.CharField(
         max_length=50,
         unique=True,

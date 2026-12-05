@@ -14,6 +14,12 @@ from apps.inventory.services import (
     settle_stock_for_order,
     validate_and_reserve_stock,
 )
+from apps.marketing.services import (
+    quantize_money,
+    release_coupon_usage_for_order,
+    reserve_coupon_usage_for_order,
+    validate_coupon_for_subtotal,
+)
 from .models import Order, OrderItem, OrderStatusHistory
 
 
@@ -109,6 +115,7 @@ def create_order_from_cart(
     shipping_address,
     billing_address=None,
     notes="",
+    coupon_code="",
 ):
     """
     Creates an Order from the user's active Cart in a single database transaction.
@@ -152,20 +159,34 @@ def create_order_from_cart(
         })
         items_with_qty.append((variant, cart_item.quantity))
 
-    # Calculations for discount, shipping, tax (Phase 2 preserves existing totals)
+    subtotal = quantize_money(subtotal)
+
+    coupon = None
     discount_amount = Decimal("0.00")
+    if coupon_code and coupon_code.strip():
+        coupon, discount_amount = validate_coupon_for_subtotal(
+            code=coupon_code,
+            subtotal=subtotal,
+            lock=True,
+        )
+
     shipping_amount = Decimal("0.00")
     tax_amount = Decimal("0.00")
 
-    total_amount = (
-        subtotal
-        - discount_amount
-        + shipping_amount
-        + tax_amount
+    total_amount = max(
+        Decimal("0.00"),
+        quantize_money(
+            subtotal
+            - discount_amount
+            + shipping_amount
+            + tax_amount
+        ),
     )
 
     order = Order.objects.create(
         user=user,
+        coupon=coupon,
+        coupon_code=coupon.code if coupon else "",
         order_number=generate_order_number(),
         status=Order.Status.PENDING,
         payment_status=Order.PaymentStatus.PENDING,
@@ -193,6 +214,14 @@ def create_order_from_cart(
 
     # Validate & reserve stock atomically (rolls back order if insufficient)
     validate_and_reserve_stock(order, items_with_qty, user=user)
+
+    if coupon is not None:
+        reserve_coupon_usage_for_order(
+            coupon=coupon,
+            user=user,
+            order=order,
+            discount_amount=discount_amount,
+        )
 
     OrderStatusHistory.objects.create(
         order=order,
@@ -240,6 +269,9 @@ def cancel_order_by_customer(order, user, reason=""):
         order,
         reason=reason or "Customer cancelled paid order.",
     )
+
+    if order.payment_status != Order.PaymentStatus.PAID:
+        release_coupon_usage_for_order(order)
 
     order.status = Order.Status.CANCELLED
     order.save(update_fields=["status", "updated_at"])
@@ -303,6 +335,8 @@ def update_order_status(order, new_status, user, note=""):
             order,
             reason=note or "Staff cancelled paid order.",
         )
+        if order.payment_status != Order.PaymentStatus.PAID:
+            release_coupon_usage_for_order(order)
     elif new_status == Order.Status.RETURNED:
         if order.stock_status == Order.StockStatus.SETTLED:
             restock_settled_order(
@@ -363,6 +397,8 @@ def expire_abandoned_pending_orders(expiry_minutes=None):
                     transaction_type="cancellation",
                     note=f"Pending order {order.order_number} expired after {minutes} minutes.",
                 )
+
+            release_coupon_usage_for_order(order)
 
             payment = getattr(order, "payment", None)
             if payment is not None:
