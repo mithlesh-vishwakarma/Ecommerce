@@ -1,0 +1,493 @@
+{
+  "info": {
+    "_postman_id": "e8d2a1b4-5c3f-4a9e-9b10-1234567890ab",
+    "name": "Single-Vendor E-Commerce API",
+    "description": "Complete Postman v2.1 collection for Customer and Admin workflows.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000" },
+    { "key": "access_token", "value": "" },
+    { "key": "refresh_token", "value": "" },
+    { "key": "admin_token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth & Profile",
+      "item": [
+        {
+          "name": "Register Customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"customer1\",\n  \"email\": \"customer1@example.com\",\n  \"password\": \"StrongPassword123!\",\n  \"password2\": \"StrongPassword123!\",\n  \"first_name\": \"Aarav\",\n  \"last_name\": \"Sharma\",\n  \"phone\": \"9876543210\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/register/"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"customer1\",\n  \"password\": \"StrongPassword123!\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login/"
+          },
+          "response": [
+            {
+              "name": "Success 200",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"refresh\": \"<refresh_token>\",\n  \"access\": \"<access_token>\",\n  \"user\": {\n    \"id\": 1,\n    \"username\": \"customer1\",\n    \"email\": \"customer1@example.com\",\n    \"is_customer\": true,\n    \"is_staff\": false,\n    \"is_superuser\": false,\n    \"roles\": []\n  }\n}"
+            },
+            {
+              "name": "Invalid Credentials 401",
+              "status": "Unauthorized",
+              "code": 401,
+              "body": "{\n  \"detail\": \"No active account found with the given credentials\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Refresh Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}" },
+            "url": "{{base_url}}/api/auth/token/refresh/"
+          }
+        },
+        {
+          "name": "Get Me",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/auth/me/"
+          }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "first_name", "value": "Aarav", "type": "text" },
+                { "key": "phone", "value": "9876543210", "type": "text" }
+              ]
+            },
+            "url": "{{base_url}}/api/auth/profile/"
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"old_password\": \"StrongPassword123!\",\n  \"new_password\": \"NewStrongPass456!\",\n  \"new_password2\": \"NewStrongPass456!\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/change-password/"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}" },
+            "url": "{{base_url}}/api/auth/logout/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Addresses",
+      "item": [
+        {
+          "name": "List Addresses",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/auth/addresses/"
+          }
+        },
+        {
+          "name": "Create Address",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address_type\": \"home\",\n  \"full_name\": \"Aarav Sharma\",\n  \"phone\": \"9876543210\",\n  \"address_line_1\": \"42 MG Road\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"KA\",\n  \"postal_code\": \"560001\",\n  \"country\": \"India\",\n  \"is_default\": true\n}"
+            },
+            "url": "{{base_url}}/api/auth/addresses/"
+          }
+        },
+        {
+          "name": "Update / Delete Address",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"is_default\": true\n}" },
+            "url": "{{base_url}}/api/auth/addresses/1/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Catalog (Public & Product Manager)",
+      "item": [
+        {
+          "name": "Browse Products (Search, Filter, Sort)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/catalog/products/?search=shirt&category=shirts&brand=nike&min_price=200&max_price=2000&color=black&size=M&in_stock=true&ordering=price_asc&page=1&page_size=20"
+          }
+        },
+        {
+          "name": "Get Product Detail",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/catalog/products/1/"
+          }
+        },
+        {
+          "name": "Create Product (Product Manager)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Classic Polo Shirt\",\n  \"sku\": \"POLO-001\",\n  \"category_id\": 1,\n  \"brand_id\": 1,\n  \"mrp\": \"999.00\",\n  \"selling_price\": \"799.00\",\n  \"tax_rate\": \"12.00\",\n  \"is_active\": true\n}"
+            },
+            "url": "{{base_url}}/api/catalog/products/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Cart & Wishlist",
+      "item": [
+        {
+          "name": "Get Cart",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cart/cart/"
+          }
+        },
+        {
+          "name": "Add / Increment Cart Item",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"variant\": 1,\n  \"quantity\": 1\n}" },
+            "url": "{{base_url}}/api/cart/items/"
+          }
+        },
+        {
+          "name": "Update Cart Item Quantity",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"quantity\": 3\n}" },
+            "url": "{{base_url}}/api/cart/items/1/"
+          }
+        },
+        {
+          "name": "Get Wishlist",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cart/wishlist/"
+          }
+        },
+        {
+          "name": "Add Wishlist Item (Idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"product\": 1\n}" },
+            "url": "{{base_url}}/api/cart/wishlist/items/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Marketing & Coupons",
+      "item": [
+        {
+          "name": "Validate Coupon (Customer)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"SAVE20\"\n}" },
+            "url": "{{base_url}}/api/marketing/validate/"
+          }
+        },
+        {
+          "name": "Create Coupon (Marketing Manager)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"SAVE20\",\n  \"discount_type\": \"percentage\",\n  \"discount_value\": \"20.00\",\n  \"minimum_order_value\": \"500.00\",\n  \"maximum_discount\": \"300.00\",\n  \"usage_limit\": 100,\n  \"starts_at\": \"2026-01-01T00:00:00Z\",\n  \"expires_at\": \"2027-01-01T00:00:00Z\",\n  \"is_active\": true\n}"
+            },
+            "url": "{{base_url}}/api/marketing/coupons/"
+          }
+        },
+        {
+          "name": "Deactivate Coupon (Marketing Manager)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": "{{base_url}}/api/marketing/coupons/1/deactivate/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Checkout & Orders",
+      "item": [
+        {
+          "name": "Checkout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shipping_address_id\": 1,\n  \"coupon_code\": \"SAVE20\",\n  \"notes\": \"Leave at reception\"\n}"
+            },
+            "url": "{{base_url}}/api/orders/checkout/"
+          }
+        },
+        {
+          "name": "List Orders",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/orders/orders/"
+          }
+        },
+        {
+          "name": "Cancel Order (Customer)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"reason\": \"Ordered by mistake\"\n}" },
+            "url": "{{base_url}}/api/orders/orders/1/cancel/"
+          }
+        },
+        {
+          "name": "Update Order Status (Order Manager)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"shipped\",\n  \"note\": \"Dispatched via courier\"\n}"
+            },
+            "url": "{{base_url}}/api/orders/orders/1/update-status/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Payments & Refunds",
+      "item": [
+        {
+          "name": "Create Payment (Razorpay / COD)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": 1,\n  \"payment_method\": \"razorpay\"\n}"
+            },
+            "url": "{{base_url}}/api/payments/create/"
+          }
+        },
+        {
+          "name": "Verify Razorpay Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_id\": 1,\n  \"razorpay_order_id\": \"order_placeholder\",\n  \"razorpay_payment_id\": \"pay_placeholder\",\n  \"razorpay_signature\": \"signature_placeholder\"\n}"
+            },
+            "url": "{{base_url}}/api/payments/verify/"
+          }
+        },
+        {
+          "name": "Initiate Refund (Super Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_id\": 1,\n  \"amount\": \"500.00\",\n  \"reason\": \"Partial return refund\"\n}"
+            },
+            "url": "{{base_url}}/api/payments/refund/initiate/"
+          }
+        },
+        {
+          "name": "Razorpay Webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Razorpay-Signature", "value": "webhook_signature_placeholder" },
+              { "key": "X-Razorpay-Event-Id", "value": "evt_placeholder_1" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"payment.captured\",\n  \"payload\": {\n    \"payment\": {\n      \"entity\": {\n        \"id\": \"pay_placeholder\",\n        \"order_id\": \"order_placeholder\",\n        \"amount\": 100000,\n        \"currency\": \"INR\"\n      }\n    }\n  }\n}"
+            },
+            "url": "{{base_url}}/api/payments/webhook/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Reviews & Moderation",
+      "item": [
+        {
+          "name": "List Product Reviews & Rating Summary",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/reviews/products/1/"
+          }
+        },
+        {
+          "name": "Create Review",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"product\": 1,\n  \"rating\": 5,\n  \"title\": \"Excellent quality\",\n  \"comment\": \"Fits perfectly.\"\n}"
+            },
+            "url": "{{base_url}}/api/reviews/"
+          }
+        },
+        {
+          "name": "Moderation Queue (Customer Support)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": "{{base_url}}/api/reviews/moderation/?status=pending"
+          }
+        },
+        {
+          "name": "Approve Review (Customer Support)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"note\": \"Approved\"\n}" },
+            "url": "{{base_url}}/api/reviews/1/approve/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Inventory & Admin RBAC",
+      "item": [
+        {
+          "name": "List Inventory (Inventory Manager)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": "{{base_url}}/api/inventory/inventory/"
+          }
+        },
+        {
+          "name": "List Roles (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": "{{base_url}}/api/auth/admin/roles/"
+          }
+        },
+        {
+          "name": "Assign User Role (Super Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role_ids\": [1],\n  \"is_staff\": true,\n  \"is_customer\": false\n}"
+            },
+            "url": "{{base_url}}/api/auth/admin/users/2/"
+          }
+        }
+      ]
+    }
+  ]
+}

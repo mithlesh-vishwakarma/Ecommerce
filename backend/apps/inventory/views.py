@@ -30,9 +30,6 @@ class InventoryViewSet(viewsets.ModelViewSet):
     serializer_class = InventorySerializer
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve"]:
-            return [AllowAny()]
-
         return [HasModelPermission()]
 
 
@@ -48,18 +45,15 @@ class InventoryTransactionViewSet(viewsets.ModelViewSet):
         "variant",
         "variant__product",
         "created_by",
-    ).all()
+    ).order_by("-created_at", "id")
 
     serializer_class = InventoryTransactionSerializer
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve"]:
-            return [AllowAny()]
-
         return [HasModelPermission()]
 
     def perform_create(self, serializer):
         """
         Automatically sets the creator to the requesting user.
         """
-        serializer.save(created_by=self.request.user)
+        serializer.save(created_by=self.request.user)

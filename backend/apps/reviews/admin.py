@@ -21,6 +21,9 @@ class ReviewAdmin(admin.ModelAdmin):
         "rating",
         "is_verified_purchase",
         "is_approved",
+        "moderation_status",
+        "moderated_by",
+        "moderated_at",
         "created_at",
     )
 
@@ -28,6 +31,7 @@ class ReviewAdmin(admin.ModelAdmin):
         "rating",
         "is_verified_purchase",
         "is_approved",
+        "moderation_status",
         "created_at",
     )
 
@@ -43,6 +47,8 @@ class ReviewAdmin(admin.ModelAdmin):
         "user",
         "order_item",
         "is_verified_purchase",
+        "moderated_by",
+        "moderated_at",
         "created_at",
         "updated_at",
     )

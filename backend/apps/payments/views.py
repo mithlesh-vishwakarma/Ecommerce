@@ -1,11 +1,12 @@
 from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 
 from django.conf import settings
+from apps.accounts.permissions import IsOwner, CanInitiateRefund
 from apps.orders.models import Order
 from .models import Payment, PaymentTransaction, Refund
 from .serializers import PaymentSerializer, PaymentTransactionSerializer, RefundSerializer
@@ -39,10 +40,10 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
         ).prefetch_related(
             "transactions",
             "refunds",
-        )
+        ).order_by("-created_at", "id")
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -60,10 +61,10 @@ class PaymentTransactionViewSet(viewsets.ReadOnlyModelViewSet):
         ).select_related(
             "payment",
             "payment__order",
-        )
+        ).order_by("-created_at", "id")
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -81,10 +82,10 @@ class RefundViewSet(viewsets.ReadOnlyModelViewSet):
         ).select_related(
             "payment",
             "payment__order",
-        )
+        ).order_by("-created_at", "id")
 
     def get_permissions(self):
-        return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOwner()]
 
 
 # ==========================================
@@ -95,6 +96,8 @@ class CreatePaymentView(APIView):
     API view to initiate payment (Razorpay or COD) for an order.
     """
     permission_classes = [IsAuthenticated]
+    throttle_scope = "payment"
+    serializer_class = PaymentSerializer
 
     def post(self, request):
         order_id = request.data.get("order_id")
@@ -143,6 +146,8 @@ class VerifyPaymentView(APIView):
     API view to verify cryptographic HMAC signature sent back by Razorpay frontend SDK.
     """
     permission_classes = [IsAuthenticated]
+    throttle_scope = "payment"
+    serializer_class = PaymentSerializer
 
     def post(self, request):
         payment_id = request.data.get("payment_id")
@@ -185,6 +190,7 @@ class CancelPaymentView(APIView):
     API view to cancel payment and release reserved stock if user aborts checkout.
     """
     permission_classes = [IsAuthenticated]
+    serializer_class = PaymentSerializer
 
     def post(self, request):
         payment_id = request.data.get("payment_id")
@@ -219,12 +225,14 @@ class InitiateRefundView(APIView):
     """
     API view for admins/staff to process payment refunds.
     """
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, CanInitiateRefund]
+    serializer_class = RefundSerializer
 
     def post(self, request):
         payment_id = request.data.get("payment_id")
         amount = request.data.get("amount")
         reason = request.data.get("reason", "Admin initiated refund.")
+        refund_id = request.data.get("refund_id")
 
         if not payment_id or amount is None:
             raise ValidationError({"error": "payment_id and amount are required."})
@@ -239,7 +247,17 @@ class InitiateRefundView(APIView):
             amount=amount,
             reason=reason,
             user=request.user,
+            refund_id=refund_id,
         )
+
+        if refund_record.status == Refund.Status.FAILED:
+            return Response(
+                {
+                    "message": "Refund initiation failed at gateway. Record saved for retry.",
+                    "refund": RefundSerializer(refund_record).data,
+                },
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
         return Response(
             {
@@ -260,16 +278,19 @@ class RazorpayWebhookView(APIView):
     """
     permission_classes = []
     authentication_classes = []
+    serializer_class = PaymentTransactionSerializer
 
     def post(self, request):
         signature_header = request.headers.get("X-Razorpay-Signature")
         if not signature_header:
             raise ValidationError("X-Razorpay-Signature header is missing.")
 
+        event_id = request.headers.get("X-Razorpay-Event-Id")
         result = process_razorpay_webhook(
             payload_body=request.body,
             signature_header=signature_header,
+            event_id=event_id,
         )
 
         return Response(result, status=status.HTTP_200_OK)
-
+

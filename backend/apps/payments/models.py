@@ -13,6 +13,10 @@ class Payment(models.Model):
         SUCCESS = "success", "Success"
         FAILED = "failed", "Failed"
         REFUNDED = "refunded", "Refunded"
+        RECONCILIATION_REQUIRED = (
+            "reconciliation_required",
+            "Reconciliation Required",
+        )
 
     order = models.OneToOneField(
         "orders.Order",
@@ -80,9 +84,27 @@ class PaymentTransaction(models.Model):
         blank=True,
     )
 
+    gateway_order_id = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+    )
+
+    event_id = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        unique=True,
+    )
+
     amount = models.DecimalField(
         max_digits=12,
         decimal_places=2,
+    )
+
+    currency = models.CharField(
+        max_length=10,
+        default="INR",
     )
 
     status = models.CharField(
@@ -104,8 +126,14 @@ class PaymentTransaction(models.Model):
 
 class Refund(models.Model):
 
+    class Method(models.TextChoices):
+        GATEWAY = "gateway", "Razorpay Gateway"
+        MANUAL = "manual", "Manual / Offline (COD)"
+
     class Status(models.TextChoices):
+        REQUESTED = "requested", "Requested"
         PENDING = "pending", "Pending"
+        INITIATED = "initiated", "Initiated"
         PROCESSING = "processing", "Processing"
         COMPLETED = "completed", "Completed"
         FAILED = "failed", "Failed"
@@ -114,6 +142,12 @@ class Refund(models.Model):
         Payment,
         on_delete=models.PROTECT,
         related_name="refunds",
+    )
+
+    refund_method = models.CharField(
+        max_length=20,
+        choices=Method.choices,
+        default=Method.GATEWAY,
     )
 
     amount = models.DecimalField(

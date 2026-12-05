@@ -26,10 +26,31 @@ class Order(models.Model):
             "Partially Refunded",
         )
 
+    class StockStatus(models.TextChoices):
+        NONE = "none", "None"
+        RESERVED = "reserved", "Reserved"
+        SETTLED = "settled", "Settled"
+        RELEASED = "released", "Released"
+        RESTOCKED = "restocked", "Restocked"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="orders",
+    )
+
+    coupon = models.ForeignKey(
+        "marketing.Coupon",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="orders",
+    )
+
+    coupon_code = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
     )
 
     order_number = models.CharField(
@@ -47,6 +68,12 @@ class Order(models.Model):
         max_length=30,
         choices=PaymentStatus.choices,
         default=PaymentStatus.PENDING,
+    )
+
+    stock_status = models.CharField(
+        max_length=20,
+        choices=StockStatus.choices,
+        default=StockStatus.NONE,
     )
 
     subtotal = models.DecimalField(
@@ -70,6 +97,11 @@ class Order(models.Model):
         max_digits=12,
         decimal_places=2,
         default=0,
+    )
+
+    tax_details = models.JSONField(
+        default=dict,
+        blank=True,
     )
 
     total_amount = models.DecimalField(

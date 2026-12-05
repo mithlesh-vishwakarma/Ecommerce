@@ -4,6 +4,11 @@ from django.db import models
 
 
 class Review(models.Model):
+    class ModerationStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
     product = models.ForeignKey(
         "catalog.Product",
         on_delete=models.CASCADE,
@@ -43,7 +48,31 @@ class Review(models.Model):
     )
 
     is_approved = models.BooleanField(
-        default=True,
+        default=False,
+    )
+
+    moderation_status = models.CharField(
+        max_length=20,
+        choices=ModerationStatus.choices,
+        default=ModerationStatus.PENDING,
+    )
+
+    moderation_note = models.TextField(
+        blank=True,
+        default="",
+    )
+
+    moderated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="moderated_reviews",
+    )
+
+    moderated_at = models.DateTimeField(
+        null=True,
+        blank=True,
     )
 
     created_at = models.DateTimeField(
@@ -56,6 +85,12 @@ class Review(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["product", "user"],
+                name="unique_product_user_review",
+            )
+        ]
 
     def __str__(self):
         return f"{self.product.name} - {self.rating}"

@@ -105,10 +105,13 @@ class OrderSerializer(serializers.ModelSerializer):
             "user",
             "status",
             "payment_status",
+            "stock_status",
+            "coupon_code",
             "subtotal",
             "discount_amount",
             "shipping_amount",
             "tax_amount",
+            "tax_details",
             "total_amount",
             "shipping_address",
             "billing_address",
@@ -125,10 +128,13 @@ class OrderSerializer(serializers.ModelSerializer):
             "user",
             "status",
             "payment_status",
+            "stock_status",
+            "coupon_code",
             "subtotal",
             "discount_amount",
             "shipping_amount",
             "tax_amount",
+            "tax_details",
             "total_amount",
             "items",
             "status_history",
@@ -155,4 +161,33 @@ class CheckoutSerializer(serializers.Serializer):
     notes = serializers.CharField(
         required=False,
         allow_blank=True,
-    )
+    )
+
+    coupon_code = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+
+
+class OrderCancelSerializer(serializers.Serializer):
+    """
+    Serializer for customer order cancellation requests.
+    """
+    reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+
+
+class OrderStatusUpdateSerializer(serializers.Serializer):
+    """
+    Serializer for staff order status transitions.
+    """
+    status = serializers.ChoiceField(choices=Order.Status.choices)
+    note = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+    )

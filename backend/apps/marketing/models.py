@@ -66,6 +66,10 @@ class Coupon(models.Model):
 
 
 class CouponUsage(models.Model):
+    class Status(models.TextChoices):
+        APPLIED = "applied", "Applied"
+        RELEASED = "released", "Released"
+
     coupon = models.ForeignKey(
         Coupon,
         on_delete=models.CASCADE,
@@ -87,6 +91,12 @@ class CouponUsage(models.Model):
     discount_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.APPLIED,
     )
 
     used_at = models.DateTimeField(

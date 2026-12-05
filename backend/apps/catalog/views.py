@@ -1,5 +1,9 @@
+from django.db.models import Avg, Count, Q
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
+from .filters import apply_product_filters
 from .models import *
 from .serializers import *
 
@@ -34,7 +38,7 @@ class BrandViewSet(viewsets.ModelViewSet):
     ViewSet for managing product brands (e.g. Nike, Apple).
     Allows public access for viewing and permission-restricted access for modifications.
     """
-    queryset = Brand.objects.all()
+    queryset = Brand.objects.order_by("name", "id")
     serializer_class = BrandSerializer
 
     def get_permissions(self):
@@ -53,7 +57,7 @@ class AttributeViewSet(viewsets.ModelViewSet):
     """
     ViewSet for managing product attributes (e.g. Color, Size, Storage Capacity).
     """
-    queryset = Attribute.objects.all()
+    queryset = Attribute.objects.order_by("name", "id")
     serializer_class = AttributeSerializer
 
     def get_permissions(self):
@@ -73,7 +77,7 @@ class AttributeValueViewSet(viewsets.ModelViewSet):
     ViewSet for managing specific attribute values (e.g. Red, Blue, XL).
     Optimizes queries by selecting related attribute.
     """
-    queryset = AttributeValue.objects.select_related("attribute").all()
+    queryset = AttributeValue.objects.select_related("attribute").order_by("attribute_id", "value", "id")
     serializer_class = AttributeValueSerializer
 
     def get_permissions(self):
@@ -99,9 +103,66 @@ class ProductViewSet(viewsets.ModelViewSet):
     ).prefetch_related(
         "images",
         "variants",
+    ).annotate(
+        average_rating=Avg(
+            "reviews__rating",
+            filter=Q(
+                reviews__is_approved=True,
+                reviews__moderation_status="approved",
+            ),
+        ),
+        review_count=Count(
+            "reviews",
+            filter=Q(
+                reviews__is_approved=True,
+                reviews__moderation_status="approved",
+            ),
+            distinct=True,
+        ),
     ).all()
 
     serializer_class = ProductSerializer
+
+    def _is_catalog_staff(self):
+        user = getattr(self.request, "user", None)
+        return bool(
+            user
+            and user.is_authenticated
+            and (user.is_superuser or user.has_perm("catalog.change_product"))
+        )
+
+    def get_queryset(self):
+        qs = self.queryset
+        if self.action == "list":
+            return apply_product_filters(
+                qs,
+                self.request.query_params,
+                is_catalog_staff=self._is_catalog_staff(),
+            )
+        if not self._is_catalog_staff():
+            qs = qs.filter(is_active=True)
+        return qs
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("search", OpenApiTypes.STR, description="Search name, description, SKU, brand, category."),
+            OpenApiParameter("category", OpenApiTypes.STR, description="Category ID or slug (comma-separated)."),
+            OpenApiParameter("brand", OpenApiTypes.STR, description="Brand ID or slug (comma-separated)."),
+            OpenApiParameter("min_price", OpenApiTypes.NUMBER, description="Minimum effective price."),
+            OpenApiParameter("max_price", OpenApiTypes.NUMBER, description="Maximum effective price."),
+            OpenApiParameter("color", OpenApiTypes.STR, description="Variant color attribute value/slug."),
+            OpenApiParameter("size", OpenApiTypes.STR, description="Variant size attribute value/slug."),
+            OpenApiParameter("in_stock", OpenApiTypes.BOOL, description="Filter by inventory availability."),
+            OpenApiParameter(
+                "ordering",
+                OpenApiTypes.STR,
+                description="Sort order: newest, oldest, price_asc, price_desc, rating.",
+            ),
+            OpenApiParameter("page_size", OpenApiTypes.INT, description="Results per page (max 100)."),
+        ]
+    )
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
 
     def get_permissions(self):
         # Public access for viewing products
@@ -118,7 +179,7 @@ class ProductImageViewSet(viewsets.ModelViewSet):
     """
     ViewSet for managing product gallery images.
     """
-    queryset = ProductImage.objects.select_related("product").all()
+    queryset = ProductImage.objects.select_related("product").order_by("sort_order", "id")
     serializer_class = ProductImageSerializer
 
     def get_permissions(self):
@@ -126,6 +187,11 @@ class ProductImageViewSet(viewsets.ModelViewSet):
             return [AllowAny()]
 
         return [HasModelPermission()]
+
+    def perform_destroy(self, instance):
+        if instance.image:
+            instance.image.delete(save=False)
+        instance.delete()
 
 
 # ==========================================
@@ -139,7 +205,7 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         "attributes"
     ).select_related(
         "product"
-    ).all()
+    ).order_by("id")
 
     serializer_class = ProductVariantSerializer
 
@@ -147,4 +213,4 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if self.action in ["list", "retrieve"]:
             return [AllowAny()]
 
-        return [HasModelPermission()]
+        return [HasModelPermission()]
