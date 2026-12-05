@@ -128,3 +128,22 @@ class CanInitiateRefund(BasePermission):
                 or request.user.has_perm("payments.add_refund")
             )
         )
+
+
+class CanManageOrders(BasePermission):
+    """
+    Allows order status management only for Super Admins or staff
+    explicitly granted the 'orders.change_order' permission.
+    """
+
+    message = "You do not have permission to update order status."
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (
+                request.user.is_superuser
+                or request.user.has_perm("orders.change_order")
+            )
+        )

@@ -1,16 +1,18 @@
 from decimal import Decimal
 import json
-from django.db import transaction
-from django.utils import timezone
-from rest_framework.exceptions import ValidationError
-
-import razorpay
 
 from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+import razorpay
+from rest_framework.exceptions import ValidationError
 
-from .models import Payment, PaymentTransaction, Refund
+from apps.inventory.services import (
+    release_stock_for_order,
+    settle_stock_for_order,
+)
 from apps.orders.models import Order, OrderStatusHistory
-from apps.inventory.models import Inventory
+from .models import Payment, PaymentTransaction, Refund
 
 
 def get_razorpay_client():
@@ -25,39 +27,106 @@ def get_razorpay_client():
     )
 
 
+def _record_late_payment_for_reconciliation(
+    payment,
+    order,
+    razorpay_order_id,
+    razorpay_payment_id,
+    razorpay_signature="",
+    raw_payload=None,
+    source="webhook",
+):
+    """
+    Records a captured payment that arrived after the order was already cancelled/expired.
+    Never reactivates the order or deducts stock; marks payment for reconciliation
+    and creates a pending Refund record.
+    """
+    payment.transaction_id = razorpay_payment_id or payment.transaction_id
+    payment.paid_at = payment.paid_at or timezone.now()
+    payment.status = Payment.Status.RECONCILIATION_REQUIRED
+    payment.save(update_fields=["transaction_id", "paid_at", "status", "updated_at"])
+
+    if razorpay_payment_id:
+        PaymentTransaction.objects.get_or_create(
+            transaction_id=razorpay_payment_id,
+            defaults={
+                "payment": payment,
+                "gateway_transaction_id": razorpay_payment_id,
+                "amount": payment.amount,
+                "status": "reconciliation_required",
+                "gateway_response": raw_payload
+                or {
+                    "razorpay_order_id": razorpay_order_id,
+                    "razorpay_payment_id": razorpay_payment_id,
+                    "razorpay_signature": razorpay_signature,
+                },
+            },
+        )
+
+    existing_refund = payment.refunds.filter(
+        status__in=[
+            Refund.Status.PENDING,
+            Refund.Status.PROCESSING,
+            Refund.Status.COMPLETED,
+        ]
+    ).exists()
+    if not existing_refund:
+        Refund.objects.create(
+            payment=payment,
+            amount=payment.amount,
+            reason=f"Late payment captured via {source} for cancelled/expired order {order.order_number}.",
+            status=Refund.Status.PENDING,
+        )
+
+    OrderStatusHistory.objects.create(
+        order=order,
+        status=order.status,
+        changed_by=None,
+        note=(
+            f"Late Razorpay payment ({razorpay_payment_id}) captured via {source} "
+            f"after order was cancelled/expired. Marked for reconciliation and refund."
+        ),
+    )
+
+
 @transaction.atomic
 def handle_payment_failure(payment, reason="Payment failed or cancelled.", user=None):
     """
-    Handles payment failure or cancellation:
-    1. Updates Payment status to FAILED.
-    2. Releases reserved inventory stock back for all order items.
-    3. Marks Order status as CANCELLED and payment_status as FAILED.
-    4. Logs OrderStatusHistory record.
+    Handles payment failure or cancellation idempotently:
+    1. Locks Payment and Order.
+    2. Prevents cancelling an already paid payment.
+    3. Releases reserved inventory stock via centralized inventory service.
+    4. Marks Order as CANCELLED / FAILED and logs OrderStatusHistory.
     """
+    payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    order = Order.objects.select_for_update().get(pk=payment.order_id)
+
+    if (
+        payment.status == Payment.Status.SUCCESS
+        or order.payment_status == Order.PaymentStatus.PAID
+    ):
+        raise ValidationError("Cannot mark an already paid payment as failed.")
+
+    if (
+        payment.status == Payment.Status.FAILED
+        and order.status == Order.Status.CANCELLED
+    ):
+        return payment
+
     payment.status = Payment.Status.FAILED
     payment.save(update_fields=["status", "updated_at"])
 
-    order = payment.order
     order.status = Order.Status.CANCELLED
     order.payment_status = Order.PaymentStatus.FAILED
     order.save(update_fields=["status", "payment_status", "updated_at"])
 
-    # Release reserved stock in Inventory
-    order_items = order.items.select_related("variant").all()
-    variant_ids = [item.variant_id for item in order_items]
+    release_stock_for_order(
+        order,
+        user=user or order.user,
+        transaction_type="cancellation",
+        note=f"Payment failure/cancellation: {reason}",
+    )
 
-    inventories = {
-        inv.variant_id: inv
-        for inv in Inventory.objects.select_for_update().filter(variant_id__in=variant_ids)
-    }
-
-    for item in order_items:
-        inventory = inventories.get(item.variant_id)
-        if inventory:
-            inventory.reserved_quantity = max(0, inventory.reserved_quantity - item.quantity)
-            inventory.save(update_fields=["reserved_quantity", "updated_at"])
-
-    # Log in OrderStatusHistory
     OrderStatusHistory.objects.create(
         order=order,
         status=Order.Status.CANCELLED,
@@ -74,13 +143,24 @@ def create_payment_order(order, user, payment_method=Payment.Method.RAZORPAY):
     Creates a payment session for the given Order.
     Supports both Razorpay and Cash on Delivery (COD).
     """
+    order = Order.objects.select_for_update().get(pk=order.pk)
+
     if order.user_id != user.id:
         raise ValidationError("You are not allowed to pay for this order.")
 
     if order.payment_status == Order.PaymentStatus.PAID:
         raise ValidationError("This order has already been paid.")
 
-    # Handle Cash on Delivery (COD)
+    if order.status in {
+        Order.Status.CANCELLED,
+        Order.Status.RETURNED,
+        Order.Status.REFUNDED,
+    }:
+        raise ValidationError(
+            f"Cannot initiate payment for an order with status '{order.status}'."
+        )
+
+    # Handle Cash on Delivery (COD): reserve remains until dispatch (SHIPPED)
     if payment_method == Payment.Method.COD:
         payment, created = Payment.objects.get_or_create(
             order=order,
@@ -94,7 +174,6 @@ def create_payment_order(order, user, payment_method=Payment.Method.RAZORPAY):
             payment.payment_method = Payment.Method.COD
             payment.save(update_fields=["payment_method", "updated_at"])
 
-        # Mark order confirmed under COD
         order.status = Order.Status.CONFIRMED
         order.payment_status = Order.PaymentStatus.PENDING
         order.save(update_fields=["status", "payment_status", "updated_at"])
@@ -103,7 +182,7 @@ def create_payment_order(order, user, payment_method=Payment.Method.RAZORPAY):
             order=order,
             status=Order.Status.CONFIRMED,
             changed_by=user,
-            note="Order confirmed with Cash on Delivery (COD).",
+            note="Order confirmed with Cash on Delivery (COD). Stock remains reserved until dispatch.",
         )
         return payment
 
@@ -117,7 +196,6 @@ def create_payment_order(order, user, payment_method=Payment.Method.RAZORPAY):
         },
     )
 
-    # If payment already has a Razorpay order ID, avoid creating a duplicate gateway order
     if payment.gateway_order_id:
         return payment
 
@@ -146,10 +224,19 @@ def verify_payment(
 ):
     """
     Verifies Razorpay payment signature after successful completion on the frontend.
-    Includes idempotency guards, transaction logging, stock confirmation, and audit logs.
+    Includes idempotency guards, transaction logging, stock settlement, and late-payment safety.
     """
-    # Idempotency check: Return immediately if payment is already marked as SUCCESS
+    payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    order = Order.objects.select_for_update().get(pk=payment.order_id)
+
     if payment.status == Payment.Status.SUCCESS:
+        if order.stock_status == Order.StockStatus.RESERVED:
+            settle_stock_for_order(
+                order,
+                user=order.user,
+                reference=payment.transaction_id or razorpay_payment_id,
+                note="Stock settled during idempotent payment verification.",
+            )
         return payment
 
     if payment.gateway_order_id != razorpay_order_id:
@@ -158,7 +245,6 @@ def verify_payment(
     client = get_razorpay_client()
 
     try:
-        # Cryptographic verification of payment signature
         client.utility.verify_payment_signature(
             {
                 "razorpay_order_id": razorpay_order_id,
@@ -167,20 +253,31 @@ def verify_payment(
             }
         )
     except Exception as exc:
-        handle_payment_failure(
-            payment,
-            reason=f"Signature verification failed: {str(exc)}",
-            user=payment.order.user,
-        )
+        if order.status != Order.Status.CANCELLED:
+            handle_payment_failure(
+                payment,
+                reason=f"Signature verification failed: {str(exc)}",
+                user=order.user,
+            )
         raise ValidationError("Payment verification failed.")
 
-    # Update Payment record state on verification success
+    # Late payment guard: if order was already cancelled/expired, do not reactivate or deduct stock
+    if order.status == Order.Status.CANCELLED:
+        _record_late_payment_for_reconciliation(
+            payment=payment,
+            order=order,
+            razorpay_order_id=razorpay_order_id,
+            razorpay_payment_id=razorpay_payment_id,
+            razorpay_signature=razorpay_signature,
+            source="verify",
+        )
+        return payment
+
     payment.transaction_id = razorpay_payment_id
     payment.status = Payment.Status.SUCCESS
     payment.paid_at = timezone.now()
     payment.save(update_fields=["transaction_id", "status", "paid_at", "updated_at"])
 
-    # Safely create or get transaction log (avoids unique constraint race conditions)
     PaymentTransaction.objects.get_or_create(
         transaction_id=razorpay_payment_id,
         defaults={
@@ -196,13 +293,17 @@ def verify_payment(
         },
     )
 
-    # Update parent Order status to PAID and CONFIRMED
-    order = payment.order
     order.payment_status = Order.PaymentStatus.PAID
     order.status = Order.Status.CONFIRMED
     order.save(update_fields=["payment_status", "status", "updated_at"])
 
-    # Log status change history
+    settle_stock_for_order(
+        order,
+        user=order.user,
+        reference=razorpay_payment_id,
+        note="Stock settled after Razorpay payment verification.",
+    )
+
     OrderStatusHistory.objects.create(
         order=order,
         status=Order.Status.CONFIRMED,
@@ -218,8 +319,14 @@ def process_refund(payment, amount, reason, user=None):
     """
     Initiates a refund with Razorpay API and updates Refund, Payment, and Order states.
     """
-    if payment.status != Payment.Status.SUCCESS:
-        raise ValidationError("Only successful payments can be refunded.")
+    payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    order = Order.objects.select_for_update().get(pk=payment.order_id)
+
+    if payment.status not in {
+        Payment.Status.SUCCESS,
+        Payment.Status.RECONCILIATION_REQUIRED,
+    }:
+        raise ValidationError("Only captured payments can be refunded.")
 
     if Decimal(amount) <= 0 or Decimal(amount) > Decimal(payment.amount):
         raise ValidationError("Invalid refund amount.")
@@ -242,14 +349,15 @@ def process_refund(payment, amount, reason, user=None):
         status=Refund.Status.COMPLETED,
     )
 
-    # Calculate total refunded amount for this payment
-    total_refunded = sum(r.amount for r in payment.refunds.filter(status=Refund.Status.COMPLETED))
+    total_refunded = sum(
+        r.amount for r in payment.refunds.filter(status=Refund.Status.COMPLETED)
+    )
 
-    order = payment.order
     if total_refunded >= payment.amount:
         payment.status = Payment.Status.REFUNDED
         order.payment_status = Order.PaymentStatus.REFUNDED
-        order.status = Order.Status.REFUNDED
+        if order.status != Order.Status.CANCELLED:
+            order.status = Order.Status.REFUNDED
     else:
         order.payment_status = Order.PaymentStatus.PARTIALLY_REFUNDED
 
@@ -270,7 +378,8 @@ def process_refund(payment, amount, reason, user=None):
 def process_razorpay_webhook(payload_body, signature_header):
     """
     Verifies and processes asynchronous Razorpay Webhook notifications.
-    Supports events: payment.captured, payment.failed, order.paid, refund.processed
+    Supports events: payment.captured, payment.failed, order.paid.
+    Guards against duplicate webhooks and late payments on cancelled/expired orders.
     """
     webhook_secret = getattr(settings, "RAZORPAY_WEBHOOK_SECRET", None)
     if not webhook_secret:
@@ -297,39 +406,85 @@ def process_razorpay_webhook(payload_body, signature_header):
 
         if razorpay_order_id:
             try:
-                payment = Payment.objects.get(gateway_order_id=razorpay_order_id)
-                if payment.status != Payment.Status.SUCCESS:
-                    payment.transaction_id = razorpay_payment_id
-                    payment.status = Payment.Status.SUCCESS
-                    payment.paid_at = timezone.now()
-                    payment.save(update_fields=["transaction_id", "status", "paid_at", "updated_at"])
-
-                    order = payment.order
-                    order.payment_status = Order.PaymentStatus.PAID
-                    order.status = Order.Status.CONFIRMED
-                    order.save(update_fields=["payment_status", "status", "updated_at"])
-
-                    OrderStatusHistory.objects.create(
-                        order=order,
-                        status=Order.Status.CONFIRMED,
-                        changed_by=None,
-                        note="Payment captured via Razorpay Webhook.",
-                    )
+                payment = Payment.objects.select_for_update().get(
+                    gateway_order_id=razorpay_order_id
+                )
             except Payment.DoesNotExist:
-                pass
+                return {"status": "ignored", "event": event}
+
+            order = Order.objects.select_for_update().get(pk=payment.order_id)
+
+            # Late payment on cancelled/expired order: reconcile & queue refund, do not reactivate
+            if order.status == Order.Status.CANCELLED:
+                _record_late_payment_for_reconciliation(
+                    payment=payment,
+                    order=order,
+                    razorpay_order_id=razorpay_order_id,
+                    razorpay_payment_id=razorpay_payment_id,
+                    raw_payload=data,
+                    source="webhook",
+                )
+                return {"status": "reconciliation_required", "event": event}
+
+            if payment.status != Payment.Status.SUCCESS:
+                payment.transaction_id = razorpay_payment_id or payment.transaction_id
+                payment.status = Payment.Status.SUCCESS
+                payment.paid_at = timezone.now()
+                payment.save(
+                    update_fields=["transaction_id", "status", "paid_at", "updated_at"]
+                )
+
+                if razorpay_payment_id:
+                    PaymentTransaction.objects.get_or_create(
+                        transaction_id=razorpay_payment_id,
+                        defaults={
+                            "payment": payment,
+                            "gateway_transaction_id": razorpay_payment_id,
+                            "amount": payment.amount,
+                            "status": "success",
+                            "gateway_response": data,
+                        },
+                    )
+
+                order.payment_status = Order.PaymentStatus.PAID
+                order.status = Order.Status.CONFIRMED
+                order.save(update_fields=["payment_status", "status", "updated_at"])
+
+                settle_stock_for_order(
+                    order,
+                    user=None,
+                    reference=razorpay_payment_id or order.order_number,
+                    note="Stock settled via Razorpay webhook.",
+                )
+
+                OrderStatusHistory.objects.create(
+                    order=order,
+                    status=Order.Status.CONFIRMED,
+                    changed_by=None,
+                    note="Payment captured via Razorpay Webhook.",
+                )
 
     elif event == "payment.failed":
         payment_entity = payload.get("payment", {}).get("entity", {})
         razorpay_order_id = payment_entity.get("order_id")
-        error_description = payment_entity.get("error_description", "Payment failed via webhook notification.")
+        error_description = payment_entity.get(
+            "error_description",
+            "Payment failed via webhook notification.",
+        )
 
         if razorpay_order_id:
             try:
-                payment = Payment.objects.get(gateway_order_id=razorpay_order_id)
-                if payment.status != Payment.Status.FAILED:
-                    handle_payment_failure(payment, reason=error_description, user=None)
+                payment = Payment.objects.select_for_update().get(
+                    gateway_order_id=razorpay_order_id
+                )
             except Payment.DoesNotExist:
-                pass
+                return {"status": "ignored", "event": event}
+
+            if payment.status not in {
+                Payment.Status.SUCCESS,
+                Payment.Status.FAILED,
+                Payment.Status.RECONCILIATION_REQUIRED,
+            }:
+                handle_payment_failure(payment, reason=error_description, user=None)
 
     return {"status": "success", "event": event}
-

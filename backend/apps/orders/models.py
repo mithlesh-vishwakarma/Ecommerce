@@ -26,6 +26,13 @@ class Order(models.Model):
             "Partially Refunded",
         )
 
+    class StockStatus(models.TextChoices):
+        NONE = "none", "None"
+        RESERVED = "reserved", "Reserved"
+        SETTLED = "settled", "Settled"
+        RELEASED = "released", "Released"
+        RESTOCKED = "restocked", "Restocked"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -47,6 +54,12 @@ class Order(models.Model):
         max_length=30,
         choices=PaymentStatus.choices,
         default=PaymentStatus.PENDING,
+    )
+
+    stock_status = models.CharField(
+        max_length=20,
+        choices=StockStatus.choices,
+        default=StockStatus.NONE,
     )
 
     subtotal = models.DecimalField(

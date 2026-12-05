@@ -13,6 +13,10 @@ class Payment(models.Model):
         SUCCESS = "success", "Success"
         FAILED = "failed", "Failed"
         REFUNDED = "refunded", "Refunded"
+        RECONCILIATION_REQUIRED = (
+            "reconciliation_required",
+            "Reconciliation Required",
+        )
 
     order = models.OneToOneField(
         "orders.Order",

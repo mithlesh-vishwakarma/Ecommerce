@@ -162,6 +162,11 @@ RAZORPAY_WEBHOOK_SECRET = os.getenv(
     "RAZORPAY_WEBHOOK_SECRET"
 )
 
+# Order lifecycle settings
+PENDING_ORDER_EXPIRY_MINUTES = int(
+    os.getenv("PENDING_ORDER_EXPIRY_MINUTES", 30)
+)
+
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
