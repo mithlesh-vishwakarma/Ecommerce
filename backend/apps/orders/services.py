@@ -21,6 +21,7 @@ from apps.marketing.services import (
     validate_coupon_for_subtotal,
 )
 from .models import Order, OrderItem, OrderStatusHistory
+from .pricing import calculate_checkout_totals
 
 
 ALLOWED_STATUS_TRANSITIONS = {
@@ -170,17 +171,11 @@ def create_order_from_cart(
             lock=True,
         )
 
-    shipping_amount = Decimal("0.00")
-    tax_amount = Decimal("0.00")
-
-    total_amount = max(
-        Decimal("0.00"),
-        quantize_money(
-            subtotal
-            - discount_amount
-            + shipping_amount
-            + tax_amount
-        ),
+    totals = calculate_checkout_totals(
+        validated_items=validated_items,
+        subtotal=subtotal,
+        discount_amount=discount_amount,
+        shipping_address=shipping_address,
     )
 
     order = Order.objects.create(
@@ -191,11 +186,12 @@ def create_order_from_cart(
         status=Order.Status.PENDING,
         payment_status=Order.PaymentStatus.PENDING,
         stock_status=Order.StockStatus.NONE,
-        subtotal=subtotal,
-        discount_amount=discount_amount,
-        shipping_amount=shipping_amount,
-        tax_amount=tax_amount,
-        total_amount=total_amount,
+        subtotal=totals["subtotal"],
+        discount_amount=totals["discount_amount"],
+        shipping_amount=totals["shipping_amount"],
+        tax_amount=totals["tax_amount"],
+        tax_details=totals["tax_details"],
+        total_amount=totals["total_amount"],
         shipping_address=shipping_address,
         billing_address=billing_address,
         notes=notes,

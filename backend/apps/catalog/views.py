@@ -1,6 +1,9 @@
 from django.db.models import Avg, Count, Q
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
+from .filters import apply_product_filters
 from .models import *
 from .serializers import *
 
@@ -119,6 +122,47 @@ class ProductViewSet(viewsets.ModelViewSet):
     ).all()
 
     serializer_class = ProductSerializer
+
+    def _is_catalog_staff(self):
+        user = getattr(self.request, "user", None)
+        return bool(
+            user
+            and user.is_authenticated
+            and (user.is_superuser or user.has_perm("catalog.change_product"))
+        )
+
+    def get_queryset(self):
+        qs = self.queryset
+        if self.action == "list":
+            return apply_product_filters(
+                qs,
+                self.request.query_params,
+                is_catalog_staff=self._is_catalog_staff(),
+            )
+        if not self._is_catalog_staff():
+            qs = qs.filter(is_active=True)
+        return qs
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("search", OpenApiTypes.STR, description="Search name, description, SKU, brand, category."),
+            OpenApiParameter("category", OpenApiTypes.STR, description="Category ID or slug (comma-separated)."),
+            OpenApiParameter("brand", OpenApiTypes.STR, description="Brand ID or slug (comma-separated)."),
+            OpenApiParameter("min_price", OpenApiTypes.NUMBER, description="Minimum effective price."),
+            OpenApiParameter("max_price", OpenApiTypes.NUMBER, description="Maximum effective price."),
+            OpenApiParameter("color", OpenApiTypes.STR, description="Variant color attribute value/slug."),
+            OpenApiParameter("size", OpenApiTypes.STR, description="Variant size attribute value/slug."),
+            OpenApiParameter("in_stock", OpenApiTypes.BOOL, description="Filter by inventory availability."),
+            OpenApiParameter(
+                "ordering",
+                OpenApiTypes.STR,
+                description="Sort order: newest, oldest, price_asc, price_desc, rating.",
+            ),
+            OpenApiParameter("page_size", OpenApiTypes.INT, description="Results per page (max 100)."),
+        ]
+    )
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
 
     def get_permissions(self):
         # Public access for viewing products

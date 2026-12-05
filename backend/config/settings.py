@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+from decimal import Decimal
 from pathlib import Path
 from datetime import timedelta
 from dotenv import load_dotenv
@@ -85,7 +86,7 @@ REST_FRAMEWORK = {
     ],
 
     "DEFAULT_PAGINATION_CLASS": (
-        "rest_framework.pagination.PageNumberPagination"
+        "config.pagination.StandardResultsSetPagination"
     ),
 
     "PAGE_SIZE": 20,
@@ -165,6 +166,18 @@ RAZORPAY_WEBHOOK_SECRET = os.getenv(
 # Order lifecycle settings
 PENDING_ORDER_EXPIRY_MINUTES = int(
     os.getenv("PENDING_ORDER_EXPIRY_MINUTES", 30)
+)
+
+# Shipping & Tax settings
+SHIPPING_FLAT_FEE = Decimal(os.getenv("SHIPPING_FLAT_FEE", "0.00"))
+FREE_SHIPPING_THRESHOLD = (
+    Decimal(os.getenv("FREE_SHIPPING_THRESHOLD"))
+    if os.getenv("FREE_SHIPPING_THRESHOLD")
+    else None
+)
+DEFAULT_TAX_RATE = Decimal(os.getenv("DEFAULT_TAX_RATE", "0.00"))
+TAX_INCLUSIVE_PRICING = (
+    os.getenv("TAX_INCLUSIVE_PRICING", "False").lower() == "true"
 )
 
 # Internationalization

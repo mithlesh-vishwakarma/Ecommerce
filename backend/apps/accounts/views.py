@@ -282,7 +282,7 @@ class RoleListView(ListAPIView):
     """
     queryset = Group.objects.prefetch_related(
         "permissions__content_type"
-    ).all()
+    ).order_by("id")
 
     serializer_class = RoleSerializer
 
@@ -300,7 +300,7 @@ class AdminUserListView(ListAPIView):
     """
     queryset = User.objects.prefetch_related(
         "groups"
-    ).all()
+    ).order_by("-created_at", "id")
 
     serializer_class = AdminUserSerializer
 
@@ -317,7 +317,7 @@ class AdminUserDetailView(
     """
     queryset = User.objects.prefetch_related(
         "groups"
-    ).all()
+    ).order_by("-created_at", "id")
 
     serializer_class = AdminUserSerializer
 

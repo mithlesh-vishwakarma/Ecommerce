@@ -48,7 +48,7 @@ class InventoryTransactionViewSet(viewsets.ModelViewSet):
         "variant",
         "variant__product",
         "created_by",
-    ).all()
+    ).order_by("-created_at", "id")
 
     serializer_class = InventoryTransactionSerializer
 

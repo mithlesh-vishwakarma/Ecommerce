@@ -27,7 +27,7 @@ class CartViewSet(viewsets.ReadOnlyModelViewSet):
             "items",
             "items__variant",
             "items__variant__product",
-        )
+        ).order_by("id")
 
     def get_permissions(self):
         return [IsAuthenticated(), IsOwner()]
@@ -94,7 +94,7 @@ class WishlistViewSet(viewsets.ReadOnlyModelViewSet):
             "items",
             "items__product",
             "items__product__product",
-        )
+        ).order_by("id")
 
     def get_permissions(self):
         return [IsAuthenticated(), IsOwner()]

@@ -188,6 +188,7 @@ class ProductSerializer(serializers.ModelSerializer):
 
     average_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
+    effective_price = serializers.SerializerMethodField()
 
     # Primary key inputs for foreign key assignment on create/update
     category_id = serializers.PrimaryKeyRelatedField(
@@ -223,6 +224,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "description",
             "mrp",
             "selling_price",
+            "effective_price",
+            "tax_rate",
             "is_active",
             "is_featured",
             "is_new_arrival",
@@ -252,6 +255,12 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def get_review_count(self, obj):
         return getattr(obj, "review_count", 0) or 0
+
+    def get_effective_price(self, obj):
+        val = getattr(obj, "effective_price", None)
+        if val is not None:
+            return str(val)
+        return str(obj.selling_price)
 
 
 

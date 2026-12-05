@@ -99,6 +99,11 @@ class Order(models.Model):
         default=0,
     )
 
+    tax_details = models.JSONField(
+        default=dict,
+        blank=True,
+    )
+
     total_amount = models.DecimalField(
         max_digits=12,
         decimal_places=2,
