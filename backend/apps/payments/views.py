@@ -226,6 +226,7 @@ class InitiateRefundView(APIView):
         payment_id = request.data.get("payment_id")
         amount = request.data.get("amount")
         reason = request.data.get("reason", "Admin initiated refund.")
+        refund_id = request.data.get("refund_id")
 
         if not payment_id or amount is None:
             raise ValidationError({"error": "payment_id and amount are required."})
@@ -240,7 +241,17 @@ class InitiateRefundView(APIView):
             amount=amount,
             reason=reason,
             user=request.user,
+            refund_id=refund_id,
         )
+
+        if refund_record.status == Refund.Status.FAILED:
+            return Response(
+                {
+                    "message": "Refund initiation failed at gateway. Record saved for retry.",
+                    "refund": RefundSerializer(refund_record).data,
+                },
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
         return Response(
             {
@@ -267,9 +278,11 @@ class RazorpayWebhookView(APIView):
         if not signature_header:
             raise ValidationError("X-Razorpay-Signature header is missing.")
 
+        event_id = request.headers.get("X-Razorpay-Event-Id")
         result = process_razorpay_webhook(
             payload_body=request.body,
             signature_header=signature_header,
+            event_id=event_id,
         )
 
         return Response(result, status=status.HTTP_200_OK)

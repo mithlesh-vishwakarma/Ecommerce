@@ -22,7 +22,10 @@ class PaymentTransactionSerializer(
             "id",
             "transaction_id",
             "gateway_transaction_id",
+            "gateway_order_id",
+            "event_id",
             "amount",
+            "currency",
             "status",
             "gateway_response",
             "created_at",
@@ -46,6 +49,7 @@ class RefundSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "payment",
+            "refund_method",
             "amount",
             "reason",
             "gateway_refund_id",
@@ -56,6 +60,7 @@ class RefundSerializer(serializers.ModelSerializer):
 
         read_only_fields = [
             "id",
+            "refund_method",
             "gateway_refund_id",
             "status",
             "created_at",
@@ -109,4 +114,4 @@ class PaymentSerializer(serializers.ModelSerializer):
             "refunds",
             "created_at",
             "updated_at",
-        ]
+        ]
