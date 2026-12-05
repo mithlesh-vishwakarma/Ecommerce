@@ -186,6 +186,9 @@ class ProductSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    average_rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
+
     # Primary key inputs for foreign key assignment on create/update
     category_id = serializers.PrimaryKeyRelatedField(
         queryset=Category.objects.filter(
@@ -226,6 +229,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "is_best_seller",
             "images",
             "variants",
+            "average_rating",
+            "review_count",
             "created_at",
             "updated_at",
         ]
@@ -233,9 +238,20 @@ class ProductSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "slug",
+            "average_rating",
+            "review_count",
             "created_at",
             "updated_at",
         ]
+
+    def get_average_rating(self, obj):
+        avg = getattr(obj, "average_rating", None)
+        if avg is not None:
+            return round(float(avg), 2)
+        return 0.0
+
+    def get_review_count(self, obj):
+        return getattr(obj, "review_count", 0) or 0
 
 
 

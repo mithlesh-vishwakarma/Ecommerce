@@ -147,3 +147,22 @@ class CanManageOrders(BasePermission):
                 or request.user.has_perm("orders.change_order")
             )
         )
+
+
+class CanModerateReviews(BasePermission):
+    """
+    Allows review moderation only for Super Admins or authorized staff
+    explicitly granted 'reviews.change_review' (e.g. Customer Support).
+    """
+
+    message = "You do not have permission to moderate reviews."
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (
+                request.user.is_superuser
+                or request.user.has_perm("reviews.change_review")
+            )
+        )

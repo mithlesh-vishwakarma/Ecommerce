@@ -1,3 +1,4 @@
+from django.db.models import Avg, Count, Q
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
 from .models import *
@@ -99,6 +100,22 @@ class ProductViewSet(viewsets.ModelViewSet):
     ).prefetch_related(
         "images",
         "variants",
+    ).annotate(
+        average_rating=Avg(
+            "reviews__rating",
+            filter=Q(
+                reviews__is_approved=True,
+                reviews__moderation_status="approved",
+            ),
+        ),
+        review_count=Count(
+            "reviews",
+            filter=Q(
+                reviews__is_approved=True,
+                reviews__moderation_status="approved",
+            ),
+            distinct=True,
+        ),
     ).all()
 
     serializer_class = ProductSerializer
@@ -147,4 +164,4 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if self.action in ["list", "retrieve"]:
             return [AllowAny()]
 
-        return [HasModelPermission()]
+        return [HasModelPermission()]
